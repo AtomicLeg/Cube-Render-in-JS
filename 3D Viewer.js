@@ -23,18 +23,20 @@ var lastTimestamp = null;
 var frameCount = 0;
 var fpsTimer = 0; 
 let fps = 0;
-var cubeDistance = 8;
+
 var fovDegrees = 60;
 var radian = (fovDegrees * Math.PI)/180;  //pi x 180 conv to rad
 var focalFactor = 1/(Math.tan(radian/2));
-
+var xangle = 0;
+var yangle = 0;
+var zangle = 0;
 var aspect = (canvas.width/dpr) / (canvas.height/dpr);
 
 
 
 //this is temporary data
-const vertices = [[2,2,-2],[2,2,2],[2,-2,-2],[2,-2,2],
-                [-2,2,-2],[-2,2,2],[-2,-2,-2],[-2,-2,2]
+const vertices = [[2,2,-2,1],[2,2,2,1],[2,-2,-2,1],[2,-2,2,1],
+                [-2,2,-2,1],[-2,2,2,1],[-2,-2,-2,1],[-2,-2,2,1]
             ];  
 // I legit forgot how arrays work while coding this  vertices[0] for calling first member don't forget
 const edges = [[0,2],[2,3],[3,1],[1,0],
@@ -67,6 +69,10 @@ function drawLine(x1, y1, x2, y2){
     ctx.lineTo(x2,y2);
     ctx.stroke();
 }
+function angleRotateSpeed(angle, speed, deltaTime){
+    angle = angle + (speed * deltaTime);
+    return angle;
+}
 
 function displayModel(timestamp){
 
@@ -83,22 +89,44 @@ function displayModel(timestamp){
         frameCount = 0;
         fpsTimer = 0;
     }
-    var fovDegrees = 60;
-    var radian = (fovDegrees * Math.PI)/180;  //pi x 180 conv to rad
-    var focalFactor = 1/(Math.tan(radian/2));
-    var aspect = (canvas.width/dpr) / (canvas.height/dpr);
-
+    fovDegrees = 60;
+    radian = (fovDegrees * Math.PI)/180;
+    focalFactor = 1/(Math.tan(radian/2));
+    aspect = (canvas.width/dpr) / (canvas.height/dpr);
+    var speedx = 60;  // EXPERIMENTING SOON
+    var speedy = 20;
+    var speedz = 40;
+    xangle = angleRotateSpeed(xangle, speedx, deltaTime);
+    yangle = angleRotateSpeed(yangle, speedy, deltaTime);
+    zangle = angleRotateSpeed(zangle, speedz, deltaTime);
+    var radx = angletoRad(xangle);
+    var rady = angletoRad(yangle);
+    var radz = angletoRad(zangle);
+    var disx = 0;
+    var disy = 0;
+    var disz = 8;
+    var Model_Mat = translation_rotationMatrix(radx, rady, radz, disx, disy, disz);
+    var projectAR_mat = projection_AR_matrix(aspect, focalFactor);
+    var matD = matrixMul4x4(projectAR_mat, Model_Mat);
+    
     ctx.clearRect(0, 0, canvas.width/dpr, canvas.height/dpr); //Screen clear
 
-    const update_vertices = moveToWorldZaxis(vertices, cubeDistance);
-    const projected_vertices = projection(update_vertices);
-    const aspect_vertices = aspectRatio(projected_vertices, aspect, focalFactor);
-    const scaled_vertices = scale(aspect_vertices);
+    var MULvertices = [];
+    
+    for (let i = 0; i<vertices.length; i++){
+        MULvertices[i] = matrixXvertice(matD, vertices[i]);
+
+    }
+    
+    var Finality = dividebyW(MULvertices);  //My brain has reached Finality
+    
+    const scaled_vertices = scale(Finality);
     const flipped_vertices = flipY(scaled_vertices);
     const shifted_vertices = shift(flipped_vertices);
 
-    drawCircle(shifted_vertices);
-    ctx.strokeStyle = "white"; // for drawing cube or whatever model later on
+
+
+    ctx.strokeStyle = "blue"; // for drawing cube or whatever model later on
     ctx.lineWidth = 3;
 
     for(let i=0; i<edges.length; i++){
@@ -122,34 +150,107 @@ function displayModel(timestamp){
     window.requestAnimationFrame(displayModel);
 }
 
-//Move model across a Z axis  PLACEHOLDER
-function moveToWorldZaxis(arr, Distance){
-    const newVertices = [];
-    for(let i=0;i<arr.length;i++){
-        newVertices.push([arr[i][0], arr[i][1], arr[i][2] + Distance]);
-    }
-    return newVertices;
+function angletoRad(angle){
+    var radian = (angle * Math.PI)/180;  //pi x 180 conv to rad
+    return radian
 }
 
-//Projection of x and y axis vertices
-function projection(arr){
-    const projected_vertices = [];
-    for(let i=0;i<arr.length;i++){
-        projected_vertices.push([arr[i][0]/arr[i][2], arr[i][1]/arr[i][2], arr[i][2]]);
+function matrixMul4x4(mat1, mat2){
+    const resultMatrix = [
+        [0,0,0,0],
+        [0,0,0,0],
+        [0,0,0,0],
+        [0,0,0,0]
 
-    }
+    ];
     
-    return projected_vertices;
-
+    for (let row = 0; row<mat1.length; row++){
+        for (let column = 0; column<mat2.length; column++){
+            let res = 0;
+            for (let k = 0; k<4; k++){
+                res += mat1[row][k] * mat2[k][column];
+            }
+            resultMatrix[row][column] = res;
+        }
+    }
+    return resultMatrix;
 }
 
-//Aspect Ratio and FOV multiplication!!
-function aspectRatio(arr, AR, FOV){
-    const AR_vertices = [];
-    for(let i =0; i<arr.length; i++){
-        AR_vertices.push([arr[i][0]/AR * FOV, arr[i][1] * FOV, arr[i][2]]);
+function matrixXvertice(mat, vertices){
+    const result = [0,0,0,0];
+    for (let i = 0; i < 4; i++){
+        let res = 0;    
+        for (let k = 0; k<4; k++){
+            
+            res += vertices[k] * mat[i][k];
+        }
+        result[i] = res;
     }
-    return AR_vertices;
+    return result;
+}
+
+
+
+function translation(Dx, Dy, Dz){
+    
+    const translation_mat = [[1,0,0,Dx],[0,1,0,Dy],[0,0,1,Dz],[0, 0, 0, 1]]
+    
+    return translation_mat;
+}
+
+function rotationX(θ){
+    var Cosine = Math.cos(θ);
+    var Sine = Math.sin(θ);
+    
+    const rotation_matrix = [[1,0,0,0],[0,Cosine,-(Sine),0],[0,Sine,Cosine,0],[0,0,0,1]]; 
+    //martix for X rotation [read each array in column wise and it makes sense]
+
+    return rotation_matrix;
+}
+function rotationY(θ){
+    var Cosine = Math.cos(θ);
+    var Sine = Math.sin(θ);
+    const rotation_matrix = [[Cosine,0,Sine,0],[0,1,0,0],[-(Sine),0,Cosine,0],[0,0,0,1]]; //martix for Y rotation
+
+
+    return rotation_matrix;
+}
+function rotationZ(θ){
+    var Cosine = Math.cos(θ);
+    var Sine = Math.sin(θ);
+    const rotation_matrix = [[Cosine,-(Sine),0,0],[Sine,Cosine,0,0],[0,0,1,0],[0,0,0,1]]; //martix for Z rotation
+
+    return rotation_matrix;
+}
+
+
+function translation_rotationMatrix(anglex, angley, anglez, Distancex, Distancey, Distancez){
+    
+    const ZMat = rotationZ(anglez);
+    const XMat = rotationX(anglex);
+    const YMat = rotationY(angley);
+    const TranslationMat = translation(Distancex, Distancey, Distancez);
+
+    const res1 = matrixMul4x4(ZMat, XMat);
+    const res2 = matrixMul4x4(res1, YMat);
+    const res3 = matrixMul4x4(TranslationMat, res2);
+    return res3;
+}
+
+//TIME TO CHANGE PROJECTION AND ASPECT RATIO
+//Projection of x and y axis vertices
+function projection_AR_matrix(AR, FocFact){
+    
+    const projection_matrix = [[(FocFact/AR), 0, 0, 0],[0, FocFact, 0, 0],[0, 0, 1, 0],[0, 0, 1, 0]]; //Z-buffer will be implemented soon
+    return projection_matrix;
+}
+
+function dividebyW(arr){
+    const resultvertex = [];
+    for(let i = 0; i< arr.length; i++){
+        resultvertex.push([arr[i][0]/arr[i][3], arr[i][1]/arr[i][3], arr[i][2]]);
+    }
+    return resultvertex;
 }
 
 
